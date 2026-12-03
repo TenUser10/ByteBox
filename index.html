@@ -12,7 +12,7 @@ body { font-family: monospace; background: #c0c0c0; color: #000; margin: 0; padd
 input, textarea { width: 100%; box-sizing: border-box; font-family: monospace; background: #fff; color: #000; border-top: 2px solid #404040; border-left: 2px solid #404040; border-right: 2px solid #fff; border-bottom: 2px solid #fff; padding: 6px; margin-bottom: 6px; outline: none; }
 button { font-family: monospace; background: #c0c0c0; color: #000; border-top: 2px solid #fff; border-left: 2px solid #fff; border-right: 2px solid #404040; border-bottom: 2px solid #404040; padding: 6px 10px; font-weight: bold; margin-right: 4px; margin-bottom: 4px; cursor: pointer; }
 button:active { border-top: 2px solid #404040; border-left: 2px solid #404040; border-right: 2px solid #fff; border-bottom: 2px solid #fff; }
-.oauth-btn { display: block; width: 100%; text-align: left; padding: 10px; margin-bottom: 4px; font-size: 13px; }
+.oauth-btn { display: block; width: 100%; text-align: left; padding: 10px; margin-bottom: 8px; font-size: 13px; }
 .item { padding: 6px; border-bottom: 1px solid #d0d0d0; display: flex; justify-content: space-between; align-items: center; }
 pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 13px; }
 .meta { font-size: 12px; color: #333; margin-bottom: 8px; }
@@ -27,7 +27,7 @@ pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 13px; 
 <div id="app"><div class="box">Connecting to Firebase...</div></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInAnonymously, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAawrmdl7fmihW6mZE46DPMD4em4f-pE7k",
@@ -42,6 +42,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
+const microsoftProvider = new OAuthProvider("microsoft.com");
 
 let db = JSON.parse(localStorage.getItem("bytebox_db") || '{"repos":{}}');
 if (!db.repos) db.repos = {};
@@ -56,6 +57,7 @@ function saveDB() {
 function getHandle(user) {
   if (user.email) return user.email.split("@")[0].replace(/[^a-zA-Z0-9._-]/g, "");
   if (user.displayName) return user.displayName.replace(/[^a-zA-Z0-9._-]/g, "");
+  if (user.isAnonymous) return "TenUser10";
   return "user-" + user.uid.slice(0, 6);
 }
 
@@ -66,7 +68,8 @@ function updateNav() {
     userLabel.innerText = "Not signed in";
     nav.innerHTML = `<button onclick="showLogin()">Sign In</button>`;
   } else {
-    userLabel.innerText = curUser.handle + " (" + curUser.email + ")";
+    const info = curUser.email ? curUser.email : (curUser.isAnonymous ? "Anonymous" : curUser.uid.slice(0, 8));
+    userLabel.innerText = curUser.handle + " (" + info + ")";
     nav.innerHTML = `<button onclick="showHome()">Repositories</button><button onclick="exportData()">Export JSON</button><button onclick="doLogout()">Sign Out</button>`;
   }
 }
@@ -78,15 +81,33 @@ window.showLogin = function(errMsg) {
   document.getElementById("app").innerHTML = `
     <div class="box">
       <div><b>Sign in to ByteBox</b></div>
-      <div class="meta">Sign in with your Google account to manage repositories:</div>
+      <div class="meta">Choose a sign-in method to continue:</div>
       ${errMsg ? `<div class="err">${escapeHtml(errMsg)}</div>` : ""}
       <button class="oauth-btn" onclick="loginGoogle()">[G] Continue with Google</button>
+      <button class="oauth-btn" onclick="loginMicrosoft()">[M] Continue with Microsoft</button>
+      <button class="oauth-btn" onclick="loginAnon()">[A] Continue as Guest (Anonymous)</button>
     </div>`;
 };
 
 window.loginGoogle = async function() {
   try {
     await signInWithPopup(auth, googleProvider);
+  } catch (e) {
+    showLogin(e.message);
+  }
+};
+
+window.loginMicrosoft = async function() {
+  try {
+    await signInWithPopup(auth, microsoftProvider);
+  } catch (e) {
+    showLogin(e.message);
+  }
+};
+
+window.loginAnon = async function() {
+  try {
+    await signInAnonymously(auth);
   } catch (e) {
     showLogin(e.message);
   }
@@ -265,7 +286,7 @@ function escapeHtml(s) {
 onAuthStateChanged(auth, (user) => {
   if (user) {
     const handle = getHandle(user);
-    curUser = { uid: user.uid, email: user.email || "", handle: handle };
+    curUser = { uid: user.uid, email: user.email || "", isAnonymous: user.isAnonymous, handle: handle };
     if (!db.repos[handle]) {
       db.repos[handle] = {};
       saveDB();
