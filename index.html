@@ -138,7 +138,7 @@ window.showHome = function() {
       <div><b>Create Repository</b></div>
       <input id="rname" placeholder="Repository name (e.g. mini-engine)">
       <input id="rdesc" placeholder="Short description">
-      <button onclick="createRepo()">Create Repo</button>
+      <button onclick="createRepo()">Create Repository</button>
     </div>
     <div class="box">
       <div><b>${u}'s Repositories (${names.length})</b></div>
@@ -227,7 +227,7 @@ window.openFile = function(fname) {
     <div class="box">
       <div><b>${u} / ${curRepo} / ${fname}</b></div>
       <div class="meta">${lines} lines | ${bytes} bytes | ${file.commits.length} commits</div>
-      <button onclick="openRepo('${curRepo}')">Back to Repo</button>
+      <button onclick="openRepo('${curRepo}')">Back to Repository</button>
       <button onclick="editFile()">Edit File</button>
       <div class="inset"><pre>${escapeHtml(file.content)}</pre></div>
     </div>
