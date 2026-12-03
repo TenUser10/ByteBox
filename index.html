@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ByteBox</title>
+<style>
+body { font-family: monospace; background: #c0c0c0; color: #000; margin: 0; padding: 8px; }
+.box { border-top: 2px solid #fff; border-left: 2px solid #fff; border-right: 2px solid #404040; border-bottom: 2px solid #404040; background: #c0c0c0; padding: 8px; margin-bottom: 8px; }
+.inset { background: #fff; border-top: 2px solid #404040; border-left: 2px solid #404040; border-right: 2px solid #fff; border-bottom: 2px solid #fff; padding: 6px; }
+#bar { background: #000080; color: #fff; padding: 4px 6px; font-weight: bold; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+input, textarea { width: 100%; box-sizing: border-box; font-family: monospace; background: #fff; color: #000; border-top: 2px solid #404040; border-left: 2px solid #404040; border-right: 2px solid #fff; border-bottom: 2px solid #fff; padding: 6px; margin-bottom: 6px; outline: none; }
+button { font-family: monospace; background: #c0c0c0; color: #000; border-top: 2px solid #fff; border-left: 2px solid #fff; border-right: 2px solid #404040; border-bottom: 2px solid #404040; padding: 6px 10px; font-weight: bold; margin-right: 4px; margin-bottom: 4px; cursor: pointer; }
+button:active { border-top: 2px solid #404040; border-left: 2px solid #404040; border-right: 2px solid #fff; border-bottom: 2px solid #fff; }
+.oauth-btn { display: block; width: 100%; text-align: left; padding: 10px; margin-bottom: 4px; font-size: 13px; }
+.item { padding: 6px; border-bottom: 1px solid #d0d0d0; display: flex; justify-content: space-between; align-items: center; }
+pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 13px; }
+.meta { font-size: 12px; color: #333; margin-bottom: 8px; }
+.err { color: #800000; font-weight: bold; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div class="box">
+<div id="bar"><span>ByteBox - Code Host</span><span id="userLabel">Loading...</span></div>
+<div id="nav"></div>
+</div>
+<div id="app"><div class="box">Connecting to Firebase...</div></div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAawrmdl7fmihW6mZE46DPMD4em4f-pE7k",
+  authDomain: "bytebox-5340c.firebaseapp.com",
+  projectId: "bytebox-5340c",
+  storageBucket: "bytebox-5340c.firebasestorage.app",
+  messagingSenderId: "702635914697",
+  appId: "1:702635914697:web:a589401ad6066d9eca2418",
+  measurementId: "G-WQV7SNEQVK"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const googleProvider = new GoogleAuthProvider();
+
+let db = JSON.parse(localStorage.getItem("bytebox_db") || '{"repos":{}}');
+if (!db.repos) db.repos = {};
+let curUser = null;
+let curRepo = null;
+let curFile = null;
+
+function saveDB() {
+  localStorage.setItem("bytebox_db", JSON.stringify(db));
+}
+
+function getHandle(user) {
+  if (user.email) return user.email.split("@")[0].replace(/[^a-zA-Z0-9._-]/g, "");
+  if (user.displayName) return user.displayName.replace(/[^a-zA-Z0-9._-]/g, "");
+  return "user-" + user.uid.slice(0, 6);
+}
+
+function updateNav() {
+  const userLabel = document.getElementById("userLabel");
+  const nav = document.getElementById("nav");
+  if (!curUser) {
+    userLabel.innerText = "Not signed in";
+    nav.innerHTML = `<button onclick="showLogin()">Sign In</button>`;
+  } else {
+    userLabel.innerText = curUser.handle + " (" + curUser.email + ")";
+    nav.innerHTML = `<button onclick="showHome()">Repositories</button><button onclick="exportData()">Export JSON</button><button onclick="doLogout()">Sign Out</button>`;
+  }
+}
+
+window.showLogin = function(errMsg) {
+  curRepo = null;
+  curFile = null;
+  updateNav();
+  document.getElementById("app").innerHTML = `
+    <div class="box">
+      <div><b>Sign in to ByteBox</b></div>
+      <div class="meta">Sign in with your Google account to manage repositories:</div>
+      ${errMsg ? `<div class="err">${escapeHtml(errMsg)}</div>` : ""}
+      <button class="oauth-btn" onclick="loginGoogle()">[G] Continue with Google</button>
+    </div>`;
+};
+
+window.loginGoogle = async function() {
+  try {
+    await signInWithPopup(auth, googleProvider);
+  } catch (e) {
+    showLogin(e.message);
+  }
+};
+
+window.doLogout = async function() {
+  await signOut(auth);
+};
+
+window.showHome = function() {
+  if (!curUser) {
+    showLogin();
+    return;
+  }
+  curRepo = null;
+  curFile = null;
+  updateNav();
+  const u = curUser.handle;
+  const userRepos = db.repos[u] || {};
+  const names = Object.keys(userRepos);
+  let list = names.length ? "" : "<div>No repositories yet.</div>";
+  for (let name of names) {
+    const count = Object.keys(userRepos[name].files).length;
+    list += `<div class="item"><span><b>${name}</b> (${count} files)</span><div><button onclick="openRepo('${name}')">Open</button><button onclick="delRepo('${name}')">Del</button></div></div>`;
+  }
+  document.getElementById("app").innerHTML = `
+    <div class="box">
+      <div><b>Create Repository</b></div>
+      <input id="rname" placeholder="Repository name (e.g. mini-engine)">
+      <input id="rdesc" placeholder="Short description">
+      <button onclick="createRepo()">Create Repo</button>
+    </div>
+    <div class="box">
+      <div><b>${u}'s Repositories (${names.length})</b></div>
+      <div class="inset">${list}</div>
+    </div>`;
+};
+
+window.createRepo = function() {
+  const u = curUser.handle;
+  const name = document.getElementById("rname").value.trim().replace(/[^a-zA-Z0-9._-]/g, "-");
+  const desc = document.getElementById("rdesc").value.trim();
+  if (!name) return;
+  if (!db.repos[u]) db.repos[u] = {};
+  if (!db.repos[u][name]) {
+    db.repos[u][name] = { desc: desc || "No description", files: {} };
+    saveDB();
+  }
+  openRepo(name);
+};
+
+window.delRepo = function(name) {
+  delete db.repos[curUser.handle][name];
+  saveDB();
+  showHome();
+};
+
+window.openRepo = function(name) {
+  curRepo = name;
+  curFile = null;
+  const u = curUser.handle;
+  const repo = db.repos[u][name];
+  const files = Object.keys(repo.files);
+  let list = files.length ? "" : "<div>Empty repository. Add a file below.</div>";
+  for (let f of files) {
+    const code = repo.files[f].content;
+    const bytes = new Blob([code]).size;
+    list += `<div class="item"><span>${f} (${bytes} B)</span><div><button onclick="openFile('${f}')">View</button><button onclick="delFile('${f}')">Del</button></div></div>`;
+  }
+  document.getElementById("app").innerHTML = `
+    <div class="box">
+      <div><b>${u} / ${name}</b></div>
+      <div class="meta">${repo.desc}</div>
+      <div class="inset">${list}</div>
+    </div>
+    <div class="box">
+      <div><b>New File</b></div>
+      <input id="fname" placeholder="Filename (e.g. main.py)">
+      <textarea id="fcode" rows="6" placeholder="Paste or write code..."></textarea>
+      <input id="fmsg" placeholder="Commit message (default: Initial commit)">
+      <button onclick="createFile()">Commit File</button>
+    </div>`;
+};
+
+window.createFile = function() {
+  const u = curUser.handle;
+  const fname = document.getElementById("fname").value.trim();
+  const code = document.getElementById("fcode").value;
+  const msg = document.getElementById("fmsg").value.trim() || "Initial commit";
+  if (!fname) return;
+  db.repos[u][curRepo].files[fname] = {
+    content: code,
+    commits: [{ msg: msg, time: new Date().toLocaleString(), content: code }]
+  };
+  saveDB();
+  openRepo(curRepo);
+};
+
+window.delFile = function(fname) {
+  delete db.repos[curUser.handle][curRepo].files[fname];
+  saveDB();
+  openRepo(curRepo);
+};
+
+window.openFile = function(fname) {
+  curFile = fname;
+  const u = curUser.handle;
+  const file = db.repos[u][curRepo].files[fname];
+  const lines = file.content.split("\n").length;
+  const bytes = new Blob([file.content]).size;
+  let history = "";
+  for (let i = file.commits.length - 1; i >= 0; i--) {
+    const c = file.commits[i];
+    history += `<div class="item"><span>#${i + 1}: ${c.msg} (${c.time})</span><button onclick="restoreCommit(${i})">Load</button></div>`;
+  }
+  document.getElementById("app").innerHTML = `
+    <div class="box">
+      <div><b>${u} / ${curRepo} / ${fname}</b></div>
+      <div class="meta">${lines} lines | ${bytes} bytes | ${file.commits.length} commits</div>
+      <button onclick="openRepo('${curRepo}')">Back to Repo</button>
+      <button onclick="editFile()">Edit File</button>
+      <div class="inset"><pre>${escapeHtml(file.content)}</pre></div>
+    </div>
+    <div class="box">
+      <div><b>Commit History</b></div>
+      <div class="inset">${history}</div>
+    </div>`;
+};
+
+window.editFile = function() {
+  const u = curUser.handle;
+  const file = db.repos[u][curRepo].files[curFile];
+  document.getElementById("app").innerHTML = `
+    <div class="box">
+      <div><b>Editing ${u} / ${curRepo} / ${curFile}</b></div>
+      <textarea id="ecode" rows="10">${escapeHtml(file.content)}</textarea>
+      <input id="emsg" placeholder="Commit message (e.g. Fix bug)">
+      <button onclick="saveEdit()">Save Commit</button>
+      <button onclick="openFile('${curFile}')">Cancel</button>
+    </div>`;
+};
+
+window.saveEdit = function() {
+  const u = curUser.handle;
+  const code = document.getElementById("ecode").value;
+  const msg = document.getElementById("emsg").value.trim() || "Update file";
+  const file = db.repos[u][curRepo].files[curFile];
+  file.content = code;
+  file.commits.push({ msg: msg, time: new Date().toLocaleString(), content: code });
+  saveDB();
+  openFile(curFile);
+};
+
+window.restoreCommit = function(idx) {
+  const u = curUser.handle;
+  const file = db.repos[u][curRepo].files[curFile];
+  const snap = file.commits[idx];
+  file.content = snap.content;
+  file.commits.push({ msg: "Revert to #" + (idx + 1), time: new Date().toLocaleString(), content: snap.content });
+  saveDB();
+  openFile(curFile);
+};
+
+window.exportData = function() {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "bytebox-backup.json";
+  a.click();
+};
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    const handle = getHandle(user);
+    curUser = { uid: user.uid, email: user.email || "", handle: handle };
+    if (!db.repos[handle]) {
+      db.repos[handle] = {};
+      saveDB();
+    }
+    showHome();
+  } else {
+    curUser = null;
+    showLogin();
+  }
+});
+</script>
+</body>
+</html>
