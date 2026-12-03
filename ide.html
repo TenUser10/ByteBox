@@ -97,6 +97,65 @@ function esc(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function detectLang(fname) {
+  const ext = (fname || "").split(".").pop().toLowerCase();
+  const map = {
+    html: "HTML", htm: "HTML", css: "CSS",
+    js: "JavaScript", mjs: "JavaScript", cjs: "JavaScript",
+    ts: "TypeScript", tsx: "TypeScript", jsx: "JavaScript",
+    py: "Python", cpp: "C++", cc: "C++", cxx: "C++", hpp: "C++",
+    c: "C", h: "C/H", cs: "C#",
+    asm: "Assembly", nasm: "NASM", sc: "SysCore",
+    json: "JSON", md: "Markdown", txt: "Plain Text",
+    sh: "Shell", ps1: "PowerShell", bat: "Batch", sql: "SQL", xml: "XML", yaml: "YAML", yml: "YAML"
+  };
+  return map[ext] || (ext ? ext.toUpperCase() : "Plain Text");
+}
+
+function analyzeCode(fname, code) {
+  const lang = detectLang(fname);
+  const lines = code.split("\n");
+  const symbols = [];
+  const warnings = [];
+
+  let p = 0, b = 0, s = 0, inSingle = false, inDouble = false, escChar = false;
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i];
+    if (escChar) { escChar = false; continue; }
+    if (ch === "\\") { escChar = true; continue; }
+    if (!inDouble && ch === "'") inSingle = !inSingle;
+    else if (!inSingle && ch === '"') inDouble = !inDouble;
+    else if (!inSingle && !inDouble) {
+      if (ch === "(") p++; else if (ch === ")") p--;
+      else if (ch === "{") b++; else if (ch === "}") b--;
+      else if (ch === "[") s++; else if (ch === "]") s--;
+    }
+  }
+  if (p !== 0) warnings.push("Unbalanced () : " + p);
+  if (b !== 0) warnings.push("Unbalanced {} : " + b);
+  if (s !== 0) warnings.push("Unbalanced [] : " + s);
+  if (inSingle) warnings.push("Unclosed single quote '");
+  if (inDouble) warnings.push('Unclosed double quote "');
+
+  lines.forEach((line, idx) => {
+    const t = line.trim();
+    const ln = idx + 1;
+    let m;
+    if ((m = t.match(/^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)/))) symbols.push("L" + ln + " fn " + m[1]);
+    else if ((m = t.match(/^(?:export\s+)?class\s+([A-Za-z0-9_]+)/))) symbols.push("L" + ln + " class " + m[1]);
+    else if ((m = t.match(/^def\s+([A-Za-z0-9_]+)\s*\(/))) symbols.push("L" + ln + " def " + m[1]);
+    else if ((m = t.match(/^struct\s+([A-Za-z0-9_]+)/))) symbols.push("L" + ln + " struct " + m[1]);
+    else if ((m = t.match(/^(?:const|let|var)\s+([A-Za-z0-9_]+)\s*=/))) symbols.push("L" + ln + " var " + m[1]);
+    else if ((m = t.match(/^(?:global|extern)\s+([A-Za-z0-9_]+)/))) symbols.push("L" + ln + " asm " + m[1]);
+    else if ((m = t.match(/^#+\s+(.+)/))) symbols.push("L" + ln + " sec " + m[1].slice(0, 28));
+    else if ((m = t.match(/^<([A-Za-z0-9-]+)[\s>]/)) && !["!DOCTYPE","html","head","body","meta","link","script","style"].includes(m[1].toLowerCase())) {
+      if (symbols.length < 25) symbols.push("L" + ln + " <" + m[1] + ">");
+    }
+  });
+
+  return { lang, lines: lines.length, bytes: new Blob([code]).size, symbols: symbols.slice(0, 30), warnings };
+}
+
 function getRepos() {
   if (!curUser) return {};
   if (!db.repos[curUser.handle]) db.repos[curUser.handle] = {};
@@ -143,7 +202,7 @@ function renderIDE() {
     ? (files.length
         ? files.map(f => {
             const dirty = drafts[curRepo + "/" + f] !== undefined && drafts[curRepo + "/" + f] !== repos[curRepo].files[f].content;
-            return `<div class="entry ${activeTab === f ? "active" : ""}" onclick="openFileTab('${esc(f)}')"><span>${esc(f)}${dirty ? " *" : ""}</span><span>${new Blob([repos[curRepo].files[f].content]).size}B</span></div>`;
+            return `<div class="entry ${activeTab === f ? "active" : ""}" onclick="openFileTab('${esc(f)}')"><span>${esc(f)}${dirty ? " *" : ""}</span><span>${detectLang(f)}</span></div>`;
           }).join("")
         : `<div style="padding:6px;color:#404040;">Empty repo</div>`)
     : `<div style="padding:6px;color:#404040;">Create a repo first</div>`;
@@ -156,6 +215,7 @@ function renderIDE() {
   const curFileObj = (curRepo && activeTab && repos[curRepo].files[activeTab]) ? repos[curRepo].files[activeTab] : null;
   const key = curRepo && activeTab ? (curRepo + "/" + activeTab) : null;
   const editorVal = curFileObj ? (drafts[key] !== undefined ? drafts[key] : curFileObj.content) : "";
+  const info = curFileObj ? analyzeCode(activeTab, editorVal) : null;
 
   document.getElementById("app").innerHTML = `
     <div class="box">
@@ -167,7 +227,7 @@ function renderIDE() {
         <select id="repoSelect" onchange="switchRepo(this.value)">${repoOpts}</select>
         <input id="newRepoName" placeholder="new-repo" style="width:110px;">
         <button onclick="quickCreateRepo()">+Repo</button>
-        <input id="newFileName" placeholder="file.html" style="width:110px;">
+        <input id="newFileName" placeholder="file.py" style="width:110px;">
         <button onclick="quickCreateFile()">+File</button>
         <input id="commitMsg" placeholder="commit msg" style="width:140px;">
         <button onclick="commitActiveFile()">Commit</button>
@@ -182,7 +242,7 @@ function renderIDE() {
         <div class="inset tree">${fileListHtml}</div>
       </div>
       <div id="workspace" class="box">
-        <div class="panel-hdr"><span>${curRepo ? esc(curUser.handle + "/" + curRepo) : "NO REPOSITORY"}</span><span>${activeTab ? esc(activeTab) : ""}</span></div>
+        <div class="panel-hdr"><span>${curRepo ? esc(curUser.handle + "/" + curRepo) : "NO REPOSITORY"}</span><span>${info ? esc(activeTab + " [" + info.lang + "]") : ""}</span></div>
         <div id="tabs">${tabsHtml || `<div style="padding:4px;font-size:12px;color:#404040;">No open file</div>`}</div>
         <div id="split" class="inset">
           <div id="editor-pane">
@@ -190,7 +250,7 @@ function renderIDE() {
             <textarea id="code" ${curFileObj ? "" : "disabled"} oninput="onCodeInput()" onscroll="syncScroll()">${esc(editorVal)}</textarea>
           </div>
           <div id="preview-pane" class="${previewOpen ? "open" : ""}">
-            <div class="panel-hdr"><span>PREVIEW</span><button onclick="runPreview()" style="padding:1px 6px;">Run</button></div>
+            <div class="panel-hdr"><span>INSPECT / PREVIEW</span><button onclick="runPreview()" style="padding:1px 6px;">Run</button></div>
             <iframe id="preview-frame" sandbox="allow-scripts allow-modals"></iframe>
           </div>
         </div>
@@ -198,7 +258,7 @@ function renderIDE() {
     </div>
     <div class="box" id="status">
       <span id="statusText">${esc(statusMsg)}</span>
-      <span id="cursorInfo">${curFileObj ? editorVal.split("\n").length + " lines" : "0 lines"}</span>
+      <span id="cursorInfo">${info ? info.lang + " | " + info.lines + "L | " + info.bytes + "B" : "0 lines"}</span>
     </div>`;
 
   updateLineNumbers();
@@ -265,9 +325,9 @@ window.onCodeInput = function() {
   if (!ta || !curRepo || !activeTab) return;
   drafts[curRepo + "/" + activeTab] = ta.value;
   updateLineNumbers();
-  const lines = ta.value.split("\n").length;
-  document.getElementById("cursorInfo").innerText = lines + " lines";
-  if (previewOpen && activeTab.toLowerCase().endsWith(".html")) runPreview();
+  const info = analyzeCode(activeTab, ta.value);
+  document.getElementById("cursorInfo").innerText = info.lang + " | " + info.lines + "L | " + info.bytes + "B";
+  if (previewOpen && (info.lang === "HTML" || info.lang === "CSS")) runPreview();
 };
 
 window.syncScroll = function() {
@@ -312,12 +372,56 @@ window.runPreview = function() {
   const frame = document.getElementById("preview-frame");
   if (!frame) return;
   const repos = getRepos();
-  let html = "";
-  if (curRepo && activeTab && repos[curRepo] && repos[curRepo].files[activeTab]) {
-    const k = curRepo + "/" + activeTab;
-    html = drafts[k] !== undefined ? drafts[k] : repos[curRepo].files[activeTab].content;
+  if (!curRepo || !activeTab || !repos[curRepo] || !repos[curRepo].files[activeTab]) {
+    frame.srcdoc = "<body style='font-family:monospace;padding:8px;'>No active file.</body>";
+    return;
   }
-  frame.srcdoc = html;
+  const k = curRepo + "/" + activeTab;
+  const raw = drafts[k] !== undefined ? drafts[k] : repos[curRepo].files[activeTab].content;
+  const info = analyzeCode(activeTab, raw);
+
+  if (info.lang === "HTML") {
+    frame.srcdoc = raw;
+    return;
+  }
+
+  if (info.lang === "CSS") {
+    frame.srcdoc = `<!DOCTYPE html><html><head><style>${raw}</style></head><body style="font-family:monospace;padding:12px;"><h3>CSS Sample</h3><p>Paragraph text sample.</p><button>Button</button><div class="box">Box sample</div></body></html>`;
+    return;
+  }
+
+  if (info.lang === "JavaScript") {
+    const escapedJs = JSON.stringify(raw);
+    frame.srcdoc = `<!DOCTYPE html><html><body style="font-family:monospace;margin:0;padding:8px;background:#fff;color:#000;"><div id="out"></div><script>
+const out = document.getElementById("out");
+function logLine(tag, args) {
+  const d = document.createElement("div");
+  d.style.borderBottom = "1px solid #ddd";
+  d.style.padding = "2px 0";
+  d.textContent = "[" + tag + "] " + args.map(x => typeof x === "object" ? JSON.stringify(x) : String(x)).join(" ");
+  out.appendChild(d);
+}
+console.log = (...a) => logLine("LOG", a);
+console.warn = (...a) => logLine("WARN", a);
+console.error = (...a) => logLine("ERR", a);
+try { (0, eval)(${escapedJs}); } catch (e) { logLine("ERR", [e.message]); }
+<\/script></body></html>`;
+    return;
+  }
+
+  const symHtml = info.symbols.length
+    ? info.symbols.map(s => "<div>" + esc(s) + "</div>").join("")
+    : "<div>No functions/classes/sections detected</div>";
+  const warnHtml = info.warnings.length
+    ? "<div style='color:#800000;font-weight:bold;margin-top:6px;'>Checks:</div>" + info.warnings.map(w => "<div style='color:#800000;'>! " + esc(w) + "</div>").join("")
+    : "<div style='color:#006000;margin-top:6px;'>Syntax bracket/quote check: OK</div>";
+
+  frame.srcdoc = `<body style="font-family:monospace;margin:0;padding:8px;font-size:12px;background:#fff;color:#000;">
+    <div><b>Language:</b> ${esc(info.lang)} (${info.lines} lines, ${info.bytes} B)</div>
+    ${warnHtml}
+    <div style="margin-top:8px;font-weight:bold;">Parsed Structure:</div>
+    <div style="border:1px solid #808080;padding:6px;margin-top:4px;background:#f4f4f4;">${symHtml}</div>
+  </body>`;
 };
 
 window.syncFromByteBox = function() {
