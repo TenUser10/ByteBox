@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ByteBox IDE</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; background: #c0c0c0; color: #000000; font-family: monospace; font-size: 13px; }
+body { display: flex; flex-direction: column; padding: 6px; gap: 6px; overflow-x: hidden; }
+.bevel-out { background: #c0c0c0; border-top: 2px solid #ffffff; border-left: 2px solid #ffffff; border-right: 2px solid #404040; border-bottom: 2px solid #404040; }
+.bevel-in { background: #ffffff; border-top: 2px solid #404040; border-left: 2px solid #404040; border-right: 2px solid #ffffff; border-bottom: 2px solid #ffffff; }
+#top-bar { background: #000080; color: #ffffff; padding: 4px 8px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+#toolbar { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+button, select, input { font-family: monospace; font-size: 12px; color: #000000; }
+button { background: #c0c0c0; border-top: 2px solid #ffffff; border-left: 2px solid #ffffff; border-right: 2px solid #404040; border-bottom: 2px solid #404040; padding: 5px 9px; font-weight: bold; cursor: pointer; }
+button:active { border-top: 2px solid #404040; border-left: 2px solid #404040; border-right: 2px solid #ffffff; border-bottom: 2px solid #ffffff; padding: 6px 8px 4px 10px; }
+button:disabled { color: #666666; cursor: default; }
+select, input { background: #ffffff; border-top: 2px solid #404040; border-left: 2px solid #404040; border-right: 2px solid #ffffff; border-bottom: 2px solid #ffffff; padding: 5px 6px; outline: none; }
+#workspace { flex: 1; min-height: 0; display: flex; gap: 6px; }
+#sidebar { width: 270px; max-width: 100%; display: flex; flex-direction: column; padding: 6px; gap: 6px; }
+.panel-hdr { background: #808080; color: #ffffff; font-weight: bold; padding: 3px 6px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+#file-tree { flex: 1; min-height: 120px; overflow-y: auto; padding: 4px; }
+.tree-item { padding: 5px 6px; cursor: pointer; border-bottom: 1px solid #e0e0e0; display: flex; justify-content: space-between; align-items: center; gap: 4px; word-break: break-all; }
+.tree-item:hover { background: #e8e8e8; }
+.tree-item.active { background: #000080; color: #ffffff; font-weight: bold; }
+#editor-area { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 6px; gap: 6px; }
+#tabs-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #808080; min-height: 32px; align-items: center; }
+.tab-btn { background: #c0c0c0; border-top: 2px solid #ffffff; border-left: 2px solid #ffffff; border-right: 2px solid #404040; border-bottom: 2px solid #404040; padding: 3px 8px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: bold; }
+.tab-btn.active { background: #ffffff; border-bottom: 2px solid #ffffff; }
+.tab-close { font-weight: bold; padding: 0 3px; }
+#code-container { flex: 1; min-height: 220px; display: flex; overflow: hidden; }
+#line-nums { width: 48px; background: #e6e6e6; color: #404040; border-right: 2px solid #808080; padding: 8px 6px; text-align: right; line-height: 1.45; overflow: hidden; user-select: none; white-space: pre; }
+#code-editor { flex: 1; width: 100%; height: 100%; resize: none; border: none; outline: none; background: #ffffff; color: #000000; font-family: monospace; font-size: 13px; line-height: 1.45; padding: 8px; overflow: auto; white-space: pre; }
+#commit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#commit-msg { flex: 1; min-width: 180px; margin: 0; }
+#status-panel { padding: 5px 8px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; background: #c0c0c0; }
+#output-log { max-height: 76px; overflow-y: auto; padding: 4px 6px; font-size: 12px; }
+.log-line { padding: 1px 0; border-bottom: 1px dotted #cccccc; }
+.auth-overlay { padding: 16px; display: flex; flex-direction: column; gap: 10px; max-width: 460px; margin: 12px auto; }
+.err-txt { color: #800000; font-weight: bold; }
+@media (max-width: 768px) {
+  #workspace { flex-direction: column; }
+  #sidebar { width: 100%; max-height: 240px; }
+  #code-container { min-height: 240px; }
+}
+</style>
+</head>
+<body>
+<div class="bevel-out">
+  <div id="top-bar">
+    <span>ByteBox IDE - Retro Code Workbench</span>
+    <span id="auth-status">Connecting...</span>
+  </div>
+  <div id="toolbar"></div>
+</div>
+
+<div id="main-shell" class="bevel-out" style="flex:1; min-height:0; display:flex; flex-direction:column; padding:6px; gap:6px;">
+  <div id="workspace">
+    <div id="sidebar" class="bevel-out">
+      <div class="panel-hdr"><span>REPOSITORY</span></div>
+      <select id="repo-select"></select>
+      <div style="display:flex; gap:4px; flex-wrap:wrap;">
+        <input id="new-repo-name" placeholder="new-repo-name" style="flex:1; min-width:110px; margin:0;">
+        <button id="btn-create-repo">+ Repo</button>
+      </div>
+      <input id="new-repo-desc" placeholder="Description (optional)" style="margin:0;">
+
+      <div class="panel-hdr" style="margin-top:4px;"><span>EXPLORER</span><span id="file-count">0</span></div>
+      <div style="display:flex; gap:4px;">
+        <input id="new-file-name" placeholder="file.js / main.py" style="flex:1; min-width:110px; margin:0;">
+        <button id="btn-new-file">+ File</button>
+      </div>
+      <div id="file-tree" class="bevel-in"></div>
+    </div>
+
+    <div id="editor-area" class="bevel-out">
+      <div id="tabs-bar" class="bevel-in"></div>
+      <div id="code-container" class="bevel-in">
+        <div id="line-nums">1</div>
+        <textarea id="code-editor" spellcheck="false" placeholder="Select or create a file to edit..."></textarea>
+      </div>
+      <div id="commit-row">
+        <input id="commit-msg" placeholder="Commit message (e.g. Update logic)">
+        <button id="btn-save-file">Save</button>
+        <button id="btn-commit-file">Save & Commit</button>
+        <button id="btn-delete-file">Delete File</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bevel-out">
+    <div class="panel-hdr"><span>OUTPUT / SYNC LOG</span><button id="btn-clear-log" style="padding:1px 6px; font-size:11px;">Clear</button></div>
+    <div id="output-log" class="bevel-in"></div>
+  </div>
+
+  <div id="status-panel" class="bevel-out">
+    <span id="st-target">Repo: - | File: -</span>
+    <span id="st-metrics">Lines: 0 | Bytes: 0 | Commits: 0</span>
+    <span id="st-sync">DB: bytebox_db</span>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInAnonymously, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAawrmdl7fmihW6mZE46DPMD4em4f-pE7k",
+  authDomain: "bytebox-5340c.firebaseapp.com",
+  projectId: "bytebox-5340c",
+  storageBucket: "bytebox-5340c.firebasestorage.app",
+  messagingSenderId: "702635914697",
+  appId: "1:702635914697:web:a589401ad6066d9eca2418",
+  measurementId: "G-WQV7SNEQVK"
+};
+
+const DB_KEY = "bytebox_db";
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const googleProvider = new GoogleAuthProvider();
+
+let db = { repos: {} };
+let curUser = null;
+let curRepo = null;
+let openTabs = [];
+let activeFile = null;
+let lastError = "";
+
+const elAuthStatus = document.getElementById("auth-status");
+const elToolbar = document.getElementById("toolbar");
+const elWorkspace = document.getElementById("workspace");
+const elRepoSelect = document.getElementById("repo-select");
+const elNewRepoName = document.getElementById("new-repo-name");
+const elNewRepoDesc = document.getElementById("new-repo-desc");
+const elNewFileName = document.getElementById("new-file-name");
+const elFileTree = document.getElementById("file-tree");
+const elFileCount = document.getElementById("file-count");
+const elTabsBar = document.getElementById("tabs-bar");
+const elLineNums = document.getElementById("line-nums");
+const elCodeEditor = document.getElementById("code-editor");
+const elCommitMsg = document.getElementById("commit-msg");
+const elOutputLog = document.getElementById("output-log");
+const elStTarget = document.getElementById("st-target");
+const elStMetrics = document.getElementById("st-metrics");
+const elStSync = document.getElementById("st-sync");
+
+function logMsg(text) {
+  const row = document.createElement("div");
+  row.className = "log-line";
+  const ts = new Date().toLocaleTimeString();
+  row.textContent = "[" + ts + "] " + text;
+  elOutputLog.appendChild(row);
+  elOutputLog.scrollTop = elOutputLog.scrollHeight;
+}
+
+function loadDB() {
+  try {
+    const raw = localStorage.getItem(DB_KEY);
+    const parsed = raw ? JSON.parse(raw) : { repos: {} };
+    db = parsed && typeof parsed === "object" ? parsed : { repos: {} };
+    if (!db.repos || typeof db.repos !== "object") db.repos = {};
+  } catch (err) {
+    db = { repos: {} };
+    logMsg("DB parse error: " + err.message);
+  }
+}
+
+function saveDB(reason) {
+  try {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+    elStSync.textContent = "DB: saved (" + new Date().toLocaleTimeString() + ")";
+    if (reason) logMsg(reason);
+  } catch (err) {
+    elStSync.textContent = "DB: save failed";
+    logMsg("Save failed: " + err.message);
+  }
+}
+
+function getHandle(user) {
+  if (user.email) return user.email.split("@")[0].replace(/[^a-zA-Z0-9._-]/g, "");
+  if (user.displayName) return user.displayName.replace(/[^a-zA-Z0-9._-]/g, "");
+  if (user.isAnonymous) return "TenUser10";
+  return "user-" + user.uid.slice(0, 6);
+}
+
+function ensureUserSpace() {
+  if (!curUser) return {};
+  if (!db.repos[curUser.handle]) {
+    db.repos[curUser.handle] = {};
+    saveDB("Initialized workspace for " + curUser.handle);
+  }
+  return db.repos[curUser.handle];
+}
+
+function getRepoObj() {
+  if (!curUser || !curRepo) return null;
+  const userRepos = ensureUserSpace();
+  return userRepos[curRepo] || null;
+}
+
+function getFileObj(fname) {
+  const repo = getRepoObj();
+  if (!repo || !fname) return null;
+  if (!repo.files) repo.files = {};
+  return repo.files[fname] || null;
+}
+
+function updateLineNumbers() {
+  const lines = elCodeEditor.value.split("\n").length;
+  let nums = "";
+  for (let i = 1; i <= lines; i++) {
+    nums += i + (i < lines ? "\n" : "");
+  }
+  elLineNums.textContent = nums;
+  elLineNums.scrollTop = elCodeEditor.scrollTop;
+}
+
+function updateStatusBar() {
+  const repoName = curRepo || "-";
+  const fileName = activeFile || "-";
+  elStTarget.textContent = "Repo: " + curUser.handle + "/" + repoName + " | File: " + fileName;
+  const content = activeFile ? elCodeEditor.value : "";
+  const lines = activeFile ? content.split("\n").length : 0;
+  const bytes = activeFile ? new Blob([content]).size : 0;
+  const fObj = getFileObj(activeFile);
+  const commits = fObj && Array.isArray(fObj.commits) ? fObj.commits.length : 0;
+  elStMetrics.textContent = "Lines: " + lines + " | Bytes: " + bytes + " | Commits: " + commits;
+}
+
+function renderToolbar() {
+  if (!curUser) {
+    elAuthStatus.textContent = "Signed out";
+    elToolbar.innerHTML = `
+      <button id="tb-google">[G] Sign in with Google</button>
+      <button id="tb-anon">[A] Continue as Guest</button>
+      <button id="tb-reload">Sync DB</button>
+      ${lastError ? `<span class="err-txt">${escapeText(lastError)}</span>` : ""}
+    `;
+    document.getElementById("tb-google").addEventListener("click", async () => {
+      lastError = "";
+      try {
+        await signInWithPopup(auth, googleProvider);
+      } catch (e) {
+        lastError = e.message;
+        renderToolbar();
+        logMsg("Google sign-in error: " + e.message);
+      }
+    });
+    document.getElementById("tb-anon").addEventListener("click", async () => {
+      lastError = "";
+      try {
+        await signInAnonymously(auth);
+      } catch (e) {
+        lastError = e.message;
+        renderToolbar();
+        logMsg("Guest sign-in error: " + e.message);
+      }
+    });
+    document.getElementById("tb-reload").addEventListener("click", () => {
+      loadDB();
+      logMsg("Reloaded localStorage[" + DB_KEY + "]");
+    });
+    return;
+  }
+
+  const mode = curUser.email ? curUser.email : (curUser.isAnonymous ? "Anonymous" : curUser.uid.slice(0, 8));
+  elAuthStatus.textContent = curUser.handle + " (" + mode + ")";
+  elToolbar.innerHTML = `
+    <button id="tb-sync">Sync bytebox_db</button>
+    <button id="tb-save-top">Save</button>
+    <button id="tb-commit-top">Commit</button>
+    <button id="tb-export">Export JSON</button>
+    <button id="tb-signout">Sign Out</button>
+  `;
+  document.getElementById("tb-sync").addEventListener("click", () => {
+    syncFromStorage(true);
+  });
+  document.getElementById("tb-save-top").addEventListener("click", () => {
+    saveActiveFile(false);
+  });
+  document.getElementById("tb-commit-top").addEventListener("click", () => {
+    saveActiveFile(true);
+  });
+  document.getElementById("tb-export").addEventListener("click", exportBackup);
+  document.getElementById("tb-signout").addEventListener("click", async () => {
+    await signOut(auth);
+  });
+}
+
+function renderRepoSelect() {
+  const userRepos = ensureUserSpace();
+  const names = Object.keys(userRepos);
+  if (!curRepo || !userRepos[curRepo]) {
+    curRepo = names.length ? names[0] : null;
+  }
+  elRepoSelect.innerHTML = "";
+  if (!names.length) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "(No repositories)";
+    elRepoSelect.appendChild(opt);
+    return;
+  }
+  for (const name of names) {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    if (name === curRepo) opt.selected = true;
+    elRepoSelect.appendChild(opt);
+  }
+}
+
+function renderFileTree() {
+  const repo = getRepoObj();
+  elFileTree.innerHTML = "";
+  if (!repo) {
+    elFileCount.textContent = "0";
+    elFileTree.innerHTML = `<div style="padding:6px; color:#555;">Create or select a repository.</div>`;
+    return;
+  }
+  if (!repo.files) repo.files = {};
+  const files = Object.keys(repo.files);
+  elFileCount.textContent = String(files.length);
+  if (!files.length) {
+    elFileTree.innerHTML = `<div style="padding:6px; color:#555;">Empty repository.</div>`;
+    return;
+  }
+  for (const fname of files) {
+    const item = document.createElement("div");
+    item.className = "tree-item" + (fname === activeFile ? " active" : "");
+    const size = new Blob([repo.files[fname].content || ""]).size;
+    const label = document.createElement("span");
+    label.textContent = fname;
+    const badge = document.createElement("span");
+    badge.textContent = size + "B";
+    item.appendChild(label);
+    item.appendChild(badge);
+    item.addEventListener("click", () => {
+      openFileInEditor(fname);
+    });
+    elFileTree.appendChild(item);
+  }
+}
+
+function renderTabs() {
+  const repo = getRepoObj();
+  const validFiles = repo && repo.files ? Object.keys(repo.files) : [];
+  openTabs = openTabs.filter((f) => validFiles.includes(f));
+  if (activeFile && !validFiles.includes(activeFile)) {
+    activeFile = openTabs.length ? openTabs[openTabs.length - 1] : null;
+  }
+  elTabsBar.innerHTML = "";
+  if (!openTabs.length) {
+    elTabsBar.innerHTML = `<span style="color:#ffffff; font-size:12px; padding:0 4px;">No open tabs</span>`;
+    return;
+  }
+  for (const fname of openTabs) {
+    const tab = document.createElement("div");
+    tab.className = "tab-btn" + (fname === activeFile ? " active" : "");
+    const title = document.createElement("span");
+    title.textContent = fname;
+    title.addEventListener("click", () => {
+      openFileInEditor(fname);
+    });
+    const closeBtn = document.createElement("span");
+    closeBtn.className = "tab-close";
+    closeBtn.textContent = "x";
+    closeBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      closeTab(fname);
+    });
+    tab.appendChild(title);
+    tab.appendChild(closeBtn);
+    elTabsBar.appendChild(tab);
+  }
+}
+
+function openFileInEditor(fname) {
+  const fObj = getFileObj(fname);
+  if (!fObj) return;
+  if (!openTabs.includes(fname)) openTabs.push(fname);
+  activeFile = fname;
+  elCodeEditor.disabled = false;
+  elCodeEditor.value = fObj.content || "";
+  updateLineNumbers();
+  renderFileTree();
+  renderTabs();
+  updateStatusBar();
+}
+
+function closeTab(fname) {
+  openTabs = openTabs.filter((f) => f !== fname);
+  if (activeFile === fname) {
+    activeFile = openTabs.length ? openTabs[openTabs.length - 1] : null;
+    if (activeFile) {
+      const fObj = getFileObj(activeFile);
+      elCodeEditor.value = fObj ? (fObj.content || "") : "";
+      elCodeEditor.disabled = false;
+    } else {
+      elCodeEditor.value = "";
+      elCodeEditor.disabled = true;
+    }
+  }
+  updateLineNumbers();
+  renderFileTree();
+  renderTabs();
+  updateStatusBar();
+}
+
+function saveActiveFile(createCommit) {
+  if (!curUser || !curRepo || !activeFile) {
+    logMsg("No active file to save.");
+    return;
+  }
+  const fObj = getFileObj(activeFile);
+  if (!fObj) return;
+  const content = elCodeEditor.value;
+  fObj.content = content;
+  if (!Array.isArray(fObj.commits)) fObj.commits = [];
+  if (createCommit) {
+    const msg = elCommitMsg.value.trim() || "Edit in ByteBox IDE";
+    fObj.commits.push({
+      msg: msg,
+      time: new Date().toLocaleString(),
+      content: content
+    });
+    elCommitMsg.value = "";
+    saveDB("Committed " + curUser.handle + "/" + curRepo + "/" + activeFile + " (" + msg + ")");
+  } else {
+    saveDB("Saved " + curUser.handle + "/" + curRepo + "/" + activeFile);
+  }
+  renderFileTree();
+  updateStatusBar();
+}
+
+function createNewRepo() {
+  if (!curUser) return;
+  const rawName = elNewRepoName.value.trim().replace(/[^a-zA-Z0-9._-]/g, "-");
+  if (!rawName) {
+    logMsg("Repository name required.");
+    return;
+  }
+  const desc = elNewRepoDesc.value.trim() || "No description";
+  const userRepos = ensureUserSpace();
+  if (!userRepos[rawName]) {
+    userRepos[rawName] = { desc: desc, files: {} };
+    saveDB("Created repository " + curUser.handle + "/" + rawName);
+  } else {
+    userRepos[rawName].desc = desc;
+    saveDB("Updated repository " + curUser.handle + "/" + rawName);
+  }
+  curRepo = rawName;
+  activeFile = null;
+  openTabs = [];
+  elNewRepoName.value = "";
+  elNewRepoDesc.value = "";
+  elCodeEditor.value = "";
+  elCodeEditor.disabled = true;
+  renderAllWorkspace();
+}
+
+function createNewFile() {
+  if (!curUser || !curRepo) {
+    logMsg("Select or create a repository first.");
+    return;
+  }
+  const fname = elNewFileName.value.trim();
+  if (!fname) {
+    logMsg("File name required.");
+    return;
+  }
+  const repo = getRepoObj();
+  if (!repo.files) repo.files = {};
+  if (!repo.files[fname]) {
+    repo.files[fname] = {
+      content: "",
+      commits: [{ msg: "Initial commit", time: new Date().toLocaleString(), content: "" }]
+    };
+    saveDB("Created file " + curUser.handle + "/" + curRepo + "/" + fname);
+  }
+  elNewFileName.value = "";
+  renderFileTree();
+  openFileInEditor(fname);
+}
+
+function deleteActiveFile() {
+  if (!curUser || !curRepo || !activeFile) return;
+  const repo = getRepoObj();
+  if (!repo || !repo.files || !repo.files[activeFile]) return;
+  const target = activeFile;
+  delete repo.files[target];
+  openTabs = openTabs.filter((f) => f !== target);
+  activeFile = openTabs.length ? openTabs[openTabs.length - 1] : null;
+  saveDB("Deleted file " + curUser.handle + "/" + curRepo + "/" + target);
+  if (activeFile) {
+    openFileInEditor(activeFile);
+  } else {
+    elCodeEditor.value = "";
+    elCodeEditor.disabled = true;
+    updateLineNumbers();
+    renderFileTree();
+    renderTabs();
+    updateStatusBar();
+  }
+}
+
+function exportBackup() {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "bytebox-backup.json";
+  a.click();
+  logMsg("Exported bytebox-backup.json");
+}
+
+function syncFromStorage(verbose) {
+  loadDB();
+  if (!curUser) return;
+  const userRepos = ensureUserSpace();
+  if (curRepo && !userRepos[curRepo]) {
+    curRepo = null;
+    activeFile = null;
+    openTabs = [];
+  }
+  renderAllWorkspace();
+  if (activeFile && getFileObj(activeFile)) {
+    elCodeEditor.value = getFileObj(activeFile).content || "";
+    updateLineNumbers();
+  }
+  if (verbose) logMsg("Synced with localStorage[" + DB_KEY + "]");
+}
+
+function renderAllWorkspace() {
+  if (!curUser) {
+    elWorkspace.style.display = "none";
+    elStTarget.textContent = "Repo: - | File: -";
+    elStMetrics.textContent = "Lines: 0 | Bytes: 0 | Commits: 0";
+    return;
+  }
+  elWorkspace.style.display = "flex";
+  renderRepoSelect();
+  renderFileTree();
+  renderTabs();
+  if (!activeFile) {
+    elCodeEditor.value = "";
+    elCodeEditor.disabled = true;
+  } else {
+    elCodeEditor.disabled = false;
+  }
+  updateLineNumbers();
+  updateStatusBar();
+}
+
+function escapeText(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+elRepoSelect.addEventListener("change", () => {
+  curRepo = elRepoSelect.value || null;
+  activeFile = null;
+  openTabs = [];
+  elCodeEditor.value = "";
+  elCodeEditor.disabled = true;
+  renderFileTree();
+  renderTabs();
+  updateLineNumbers();
+  updateStatusBar();
+});
+
+document.getElementById("btn-create-repo").addEventListener("click", createNewRepo);
+document.getElementById("btn-new-file").addEventListener("click", createNewFile);
+document.getElementById("btn-save-file").addEventListener("click", () => saveActiveFile(false));
+document.getElementById("btn-commit-file").addEventListener("click", () => saveActiveFile(true));
+document.getElementById("btn-delete-file").addEventListener("click", deleteActiveFile);
+document.getElementById("btn-clear-log").addEventListener("click", () => {
+  elOutputLog.innerHTML = "";
+});
+
+elCodeEditor.addEventListener("input", () => {
+  updateLineNumbers();
+  updateStatusBar();
+});
+
+elCodeEditor.addEventListener("scroll", () => {
+  elLineNums.scrollTop = elCodeEditor.scrollTop;
+});
+
+window.addEventListener("storage", (e) => {
+  if (e.key === DB_KEY) {
+    syncFromStorage(true);
+  }
+});
+
+loadDB();
+renderToolbar();
+renderAllWorkspace();
+logMsg("ByteBox IDE initialized.");
+
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    curUser = {
+      uid: user.uid,
+      email: user.email || "",
+      isAnonymous: Boolean(user.isAnonymous),
+      handle: getHandle(user)
+    };
+    loadDB();
+    ensureUserSpace();
+    logMsg("Signed in as " + curUser.handle);
+  } else {
+    curUser = null;
+    curRepo = null;
+    activeFile = null;
+    openTabs = [];
+    logMsg("Waiting for authentication...");
+  }
+  renderToolbar();
+  renderAllWorkspace();
+});
+</script>
+</body>
+</html>
