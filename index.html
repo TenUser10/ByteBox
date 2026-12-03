@@ -27,7 +27,7 @@ pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 13px; 
 <div id="app"><div class="box">Connecting to Firebase...</div></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInAnonymously, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInAnonymously, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAawrmdl7fmihW6mZE46DPMD4em4f-pE7k",
@@ -42,7 +42,6 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
-const microsoftProvider = new OAuthProvider("microsoft.com");
 
 let db = JSON.parse(localStorage.getItem("bytebox_db") || '{"repos":{}}');
 if (!db.repos) db.repos = {};
@@ -84,7 +83,6 @@ window.showLogin = function(errMsg) {
       <div class="meta">Choose a sign-in method to continue:</div>
       ${errMsg ? `<div class="err">${escapeHtml(errMsg)}</div>` : ""}
       <button class="oauth-btn" onclick="loginGoogle()">[G] Continue with Google</button>
-      <button class="oauth-btn" onclick="loginMicrosoft()">[M] Continue with Microsoft</button>
       <button class="oauth-btn" onclick="loginAnon()">[A] Continue as Guest (Anonymous)</button>
     </div>`;
 };
@@ -92,14 +90,6 @@ window.showLogin = function(errMsg) {
 window.loginGoogle = async function() {
   try {
     await signInWithPopup(auth, googleProvider);
-  } catch (e) {
-    showLogin(e.message);
-  }
-};
-
-window.loginMicrosoft = async function() {
-  try {
-    await signInWithPopup(auth, microsoftProvider);
   } catch (e) {
     showLogin(e.message);
   }
@@ -138,7 +128,7 @@ window.showHome = function() {
       <div><b>Create Repository</b></div>
       <input id="rname" placeholder="Repository name (e.g. mini-engine)">
       <input id="rdesc" placeholder="Short description">
-      <button onclick="createRepo()">Create Repository</button>
+      <button onclick="createRepo()">Create Repo</button>
     </div>
     <div class="box">
       <div><b>${u}'s Repositories (${names.length})</b></div>
@@ -227,7 +217,7 @@ window.openFile = function(fname) {
     <div class="box">
       <div><b>${u} / ${curRepo} / ${fname}</b></div>
       <div class="meta">${lines} lines | ${bytes} bytes | ${file.commits.length} commits</div>
-      <button onclick="openRepo('${curRepo}')">Back to Repository</button>
+      <button onclick="openRepo('${curRepo}')">Back to Repo</button>
       <button onclick="editFile()">Edit File</button>
       <div class="inset"><pre>${escapeHtml(file.content)}</pre></div>
     </div>
