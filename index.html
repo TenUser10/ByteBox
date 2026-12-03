@@ -65,11 +65,11 @@ function updateNav() {
   const nav = document.getElementById("nav");
   if (!curUser) {
     userLabel.innerText = "Not signed in";
-    nav.innerHTML = `<button onclick="showLogin()">Sign In</button>`;
+    nav.innerHTML = `<button onclick="showLogin()">Sign In</button><button onclick="location.href='./ide.html'">IDE</button>`;
   } else {
     const info = curUser.email ? curUser.email : (curUser.isAnonymous ? "Anonymous" : curUser.uid.slice(0, 8));
     userLabel.innerText = curUser.handle + " (" + info + ")";
-    nav.innerHTML = `<button onclick="showHome()">Repositories</button><button onclick="exportData()">Export JSON</button><button onclick="doLogout()">Sign Out</button>`;
+    nav.innerHTML = `<button onclick="showHome()">Repositories</button><button onclick="location.href='./ide.html'">IDE</button><button onclick="exportData()">Export JSON</button><button onclick="doLogout()">Sign Out</button>`;
   }
 }
 
